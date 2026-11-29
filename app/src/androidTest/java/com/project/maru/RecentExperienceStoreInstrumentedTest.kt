@@ -46,5 +46,17 @@ class RecentExperienceStoreInstrumentedTest {
         )
     }
 
+    @Test fun readsLegacyRecentJsonAndMovesDuplicateToFront() {
+        val legacy = """
+            [null,{"title":"먼저 본 행사","location":"시청","date":"2026-12-20","category":"체험","viewedAt":200},
+            {"title":"다시 볼 행사","location":"시청","date":"2026-12-20","category":"체험","viewedAt":100}]
+        """.trimIndent()
+        context.getSharedPreferences("recent_experiences", 0).edit().putString("history", legacy).apply()
+        val before = RecentExperienceStore.readRecent(context)
+        assertEquals(listOf(200L, 100L), before.map { it.viewedAt })
+        RecentExperienceStore.recordView(context, before.last().experience)
+        assertEquals(before.asReversed().map { it.experience }, RecentExperienceStore.readRecent(context).map { it.experience })
+    }
+
     private fun event(index: Int) = Experience("행사 $index", "체험관", "2026-11-21", "체험")
 }

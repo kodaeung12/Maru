@@ -21,10 +21,11 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.project.maru.experience.ExperiencePeriod
 import com.project.maru.experience.data.ExperienceCandidateCache
+import com.project.maru.experience.data.SeoulCultureFirstPage
 import com.project.maru.experience.list.ExperienceCategory
 import com.project.maru.experience.matchesSearch
-import com.project.maru.experience.recommendation.HomeExperienceRecommendationStore
 import com.project.maru.experience.recommendation.RecentExperienceStore
+import com.project.maru.experience.recommendation.homeExperienceRecommendations
 import java.time.YearMonth
 import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.assertTrue
@@ -133,15 +134,20 @@ class ExperienceLiveListInstrumentedTest {
             assertTrue("홈 추천으로 연 상세 화면에 유사 행사가 표시되어야 합니다.", similarVisible)
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             val context = instrumentation.targetContext
-            val latestView = requireNotNull(RecentExperienceStore.readRecent(context).firstOrNull()).viewedAt
+            val history = RecentExperienceStore.readRecent(context)
+            val expected = homeExperienceRecommendations(history, events, ExperiencePeriod.todayInSeoul())
+            assertTrue("최근 조회 기록으로 맞춤 추천을 계산해야 합니다.", expected.personalized)
             val refreshDeadline = SystemClock.elapsedRealtime() + 10_000
             var refreshed = false
             while (!refreshed && SystemClock.elapsedRealtime() < refreshDeadline) {
-                val saved = HomeExperienceRecommendationStore.read(context)
-                refreshed = saved?.lastView == latestView
+                it.onActivity { activity ->
+                    val heading = activity.findViewById<TextView>(R.id.textHomeExperienceRecommendationHeading)
+                    refreshed = heading.text.toString() == activity.getString(R.string.section_recommend_personalized) &&
+                        visibleHomeRecommendationTitles(activity) == expected.events.map { event -> event.title }
+                }
                 if (!refreshed) SystemClock.sleep(100)
             }
-            assertTrue("홈으로 복귀하면 최신 조회 시각으로 추천을 갱신해야 합니다.", refreshed)
+            assertTrue("홈으로 복귀하면 최신 조회 기록으로 계산한 추천 카드를 순서대로 표시해야 합니다.", refreshed)
         }
     }
 
@@ -180,24 +186,83 @@ class ExperienceLiveListInstrumentedTest {
     }
 
     @Test
-    fun coldOfflineHomeShowsSavedRecommendations() {
+    fun coldOnlineHomeLoadsAndReusesRecommendations() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("coldOnlineHome") == "true")
+        assertTrue(BuildConfig.SEOUL_API_KEY.isNotBlank())
+        assertTrue(ExperienceCandidateCache.candidates.isEmpty())
+        assertTrue(SeoulCultureFirstPage.cached == null)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val history = RecentExperienceStore.readRecent(context)
+        val preferences = context.getSharedPreferences("home_experience_recommendations", 0)
+        val legacy = preferences.getString("last_recommendations", null)
+        val candidates = ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            val deadline = SystemClock.elapsedRealtime() + 20_000
+            var loaded = false
+            while (!loaded && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity { activity -> loaded = visibleHomeRecommendationTitles(activity).isNotEmpty() }
+                if (!loaded) SystemClock.sleep(100)
+            }
+            assertTrue("앱을 새로 시작하면 API에서 홈 추천 후보를 가져와야 합니다.", loaded)
+            ExperienceCandidateCache.candidates
+        }
+        val firstPage = requireNotNull(SeoulCultureFirstPage.cached)
+        val expected = homeExperienceRecommendations(history, candidates, ExperiencePeriod.todayInSeoul())
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            val deadline = SystemClock.elapsedRealtime() + 10_000
+            var reused = false
+            while (!reused && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity { activity ->
+                    reused = visibleHomeRecommendationTitles(activity) == expected.events.map { it.title }
+                }
+                if (!reused) SystemClock.sleep(100)
+            }
+            assertTrue("같은 프로세스에서 홈을 다시 열면 메모리의 후보를 재사용해야 합니다.", reused)
+        }
+        assertTrue(ExperienceCandidateCache.candidates === candidates)
+        assertTrue(SeoulCultureFirstPage.cached === firstPage)
+        assertTrue(preferences.getString("last_recommendations", null) == legacy)
+    }
+
+    @Test
+    fun coldOfflineHomeIgnoresLegacyRecommendations() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("offlineHomeRecommendations") == "true")
         assertTrue(ExperienceCandidateCache.candidates.isEmpty())
-        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
-            val deadline = SystemClock.elapsedRealtime() + 8_000
-            var restored = false
-            while (!restored && SystemClock.elapsedRealtime() < deadline) {
-                scenario.onActivity { activity ->
-                    val row = activity.findViewById<android.widget.LinearLayout>(R.id.layoutHomeExperienceRecommendations)
-                    restored = (0 until row.childCount).any { index ->
-                        val card = row.getChildAt(index)
-                        card.visibility == android.view.View.VISIBLE &&
-                            card.findViewById<TextView>(R.id.textHomeRecommendedTitle)?.text?.isNotBlank() == true
+        assertTrue(SeoulCultureFirstPage.cached == null)
+        assertTrue(BuildConfig.SEOUL_API_KEY.isNotBlank())
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("home_experience_recommendations", 0)
+        val key = "last_recommendations"
+        val previous = preferences.getString(key, null)
+        val date = ExperiencePeriod.todayInSeoul().plusDays(1)
+        val legacy = """{"personalized":false,"lastView":0,"events":[{"title":"이전 추천","location":"시청","date":"$date","category":"체험","targetAge":"6세","startDate":"$date","endDate":"$date"}]}"""
+        assertTrue(preferences.edit().putString(key, legacy).commit())
+        try {
+            ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+                val deadline = SystemClock.elapsedRealtime() + 15_000
+                var finished = false
+                while (!finished && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val status = activity.findViewById<TextView>(R.id.textHomeExperienceRecommendationStatus)
+                        assertTrue("API 요청 실패 시 이전 추천 카드를 표시하면 안 됩니다.", visibleHomeRecommendationTitles(activity).isEmpty())
+                        finished = status.isShown &&
+                            status.text.toString() == activity.getString(R.string.home_recommend_empty)
                     }
+                    if (!finished) SystemClock.sleep(100)
                 }
-                if (!restored) SystemClock.sleep(100)
+                assertTrue("오프라인 요청이 끝나면 빈 추천 안내를 표시해야 합니다.", finished)
             }
-            assertTrue("네트워크 없이 이전에 저장한 홈 추천을 복원해야 합니다.", restored)
+            assertTrue(preferences.getString(key, null) == legacy)
+        } finally {
+            preferences.edit().putString(key, previous).commit()
+        }
+    }
+
+    private fun visibleHomeRecommendationTitles(activity: HomeActivity): List<String> {
+        val row = activity.findViewById<android.widget.LinearLayout>(R.id.layoutHomeExperienceRecommendations)
+        return (0 until row.childCount).mapNotNull { index ->
+            val card = row.getChildAt(index)
+            if (card.visibility != android.view.View.VISIBLE) return@mapNotNull null
+            card.findViewById<TextView>(R.id.textHomeRecommendedTitle)?.text?.toString()
         }
     }
 

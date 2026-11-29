@@ -80,7 +80,6 @@ internal fun bindHomeExperienceRecommendations(fragment: Fragment, view: View) {
         if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         recommendationJob?.cancel()
         val history = RecentExperienceStore.readRecent(context)
-        val lastView = history.firstOrNull()?.viewedAt ?: 0L
         val today = ExperiencePeriod.todayInSeoul()
         recommendationJob = owner.lifecycleScope.launch {
             if (firstPage != null) {
@@ -97,7 +96,6 @@ internal fun bindHomeExperienceRecommendations(fragment: Fragment, view: View) {
             }
             status.setText(R.string.home_recommend_empty)
             render(state)
-            HomeExperienceRecommendationStore.write(context, state, lastView)
         }
     }
 
@@ -109,13 +107,8 @@ internal fun bindHomeExperienceRecommendations(fragment: Fragment, view: View) {
                 return
             }
 
-            val history = RecentExperienceStore.readRecent(context)
-            val lastView = history.firstOrNull()?.viewedAt ?: 0L
-            val saved = HomeExperienceRecommendationStore.read(context)
-            val restored = saved?.restore(history, ExperiencePeriod.todayInSeoul())
             status.setText(R.string.home_recommend_loading)
-            render(restored ?: HomeExperienceRecommendationState(false, emptyList()))
-            if (restored != null && saved.lastView == lastView && restored.events.size == saved.state.events.size) return
+            render(HomeExperienceRecommendationState(false, emptyList()))
 
             val cached = SeoulCultureFirstPage.cached
             if (cached != null) {

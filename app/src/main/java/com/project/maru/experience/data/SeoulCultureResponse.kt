@@ -21,6 +21,4 @@ data class SeoulCultureEvent(
     val END_DATE: String? = null,
     val LAT: String? = null,
     val LOT: String? = null,
-    val IS_FREE: String? = null,
-    val USE_FEE: String? = null
 )

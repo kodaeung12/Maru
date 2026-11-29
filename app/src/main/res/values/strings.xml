@@ -134,8 +134,6 @@
    <string name="notification">알림</string>
    <string name="notification_on">알림이 켜졌어요</string>
    <string name="notification_off">알림이 꺼졌어요</string>
-   <string name="cat_experience">체험·행사</string>
-   <string name="cat_age_edu">연령별 교육</string>
    <string name="cat_culture">문화·예술</string>
    <string name="cat_nature">자연·생태</string>
    <string name="cat_festival">축제·행사</string>
@@ -150,7 +148,6 @@
    <string name="see_all">전체보기</string>
    <string name="free">무료</string>
    <string name="paid">유료</string>
-   <string name="home_recommend_fee_unknown">요금 미정</string>
    <string name="tag_culture">문화/예술</string>
    <string name="tag_experience">체험</string>
    <string name="tag_nature">자연/생태</string>

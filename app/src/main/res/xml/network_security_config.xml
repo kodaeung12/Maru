@@ -3,7 +3,7 @@
 
     <!-- 서울시 문화행사 API 서버에 대해서만 HTTP 통신 허용 -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain>openapi.seoul.go.kr</domain>
+        <domain includeSubdomains="false">openapi.seoul.go.kr</domain>
     </domain-config>
 
 </network-security-config>

@@ -20,7 +20,6 @@ data class Experience(
     val startDate: LocalDate? = null,
     val endDate: LocalDate? = null,
     val coordinates: EventCoordinates? = null,
-    val feeLabel: String = "",
     val sourceCategory: String = ""
 )
 

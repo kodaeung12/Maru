@@ -231,6 +231,5 @@ internal fun SeoulCultureEvent.toExperience(): Experience = Experience(
     targetAge = USE_TRGT,
     region = GUNAME,
     coordinates = EventCoordinates.fromApi(LAT, LOT),
-    feeLabel = IS_FREE?.trim()?.takeIf { it.isNotEmpty() } ?: USE_FEE.orEmpty().trim(),
     sourceCategory = CODENAME.trim()
 )

@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Keep local test sources out of version control
+/app/src/androidTest/
+/app/src/test/

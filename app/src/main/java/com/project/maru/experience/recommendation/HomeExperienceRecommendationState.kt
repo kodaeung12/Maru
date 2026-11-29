@@ -49,18 +49,21 @@ internal object HomeExperienceRecommendationStore {
     data class Saved(val state: HomeExperienceRecommendationState, val lastView: Long) {
         fun restore(history: List<RecentExperienceStore.ViewedExperience>, today: LocalDate): HomeExperienceRecommendationState? {
             if (state.personalized && history.isEmpty()) return null
-            val valid = eligibleHomeExperiences(state.events, today)
-            val events = if (state.personalized) {
-                val viewed = history.map { RecentExperienceStore.identityOf(it.experience) }.toSet()
-                valid.filterNot { RecentExperienceStore.identityOf(it) in viewed }
-            } else valid
-            return state.copy(events = events).takeIf { it.events.isNotEmpty() }
+            val validEvents = eligibleHomeExperiences(state.events, today)
+            val viewedIds = if (state.personalized) {
+                history.map { RecentExperienceStore.identityOf(it.experience) }.toSet()
+            } else {
+                emptySet()
+            }
+            val events = validEvents.filterNot { RecentExperienceStore.identityOf(it) in viewedIds }
+            if (events.isEmpty()) return null
+            return state.copy(events = events)
         }
     }
 
     fun write(context: Context, state: HomeExperienceRecommendationState, lastView: Long) {
         val events = JSONArray()
-        state.events.take(HOME_LIMIT).forEach { event ->
+        for (event in state.events.take(HOME_LIMIT)) {
             events.put(JSONObject().apply {
                 put("title", event.title)
                 put("location", event.location)
@@ -91,9 +94,10 @@ internal object HomeExperienceRecommendationStore {
             return null
         }
         val events = snapshot.optJSONArray("events") ?: return null
-        val cards = (0 until minOf(events.length(), HOME_LIMIT)).mapNotNull { index ->
-            val item = events.optJSONObject(index) ?: return@mapNotNull null
-            Experience(
+        val cards = mutableListOf<Experience>()
+        for (index in 0 until minOf(events.length(), HOME_LIMIT)) {
+            val item = events.optJSONObject(index) ?: continue
+            cards.add(Experience(
                 title = item.optString("title"),
                 location = item.optString("location"),
                 date = item.optString("date"),
@@ -105,9 +109,10 @@ internal object HomeExperienceRecommendationStore {
                 endDate = ExperiencePeriod.parseApiDate(item.optString("endDate")),
                 coordinates = EventCoordinates.fromApi(item.optString("lat"), item.optString("lng")),
                 feeLabel = item.optString("fee")
-            )
+            ))
         }
-        return Saved(HomeExperienceRecommendationState(snapshot.optBoolean("personalized"), cards), snapshot.optLong("lastView"))
+        val state = HomeExperienceRecommendationState(snapshot.optBoolean("personalized"), cards)
+        return Saved(state, snapshot.optLong("lastView"))
     }
 
     private fun preferences(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

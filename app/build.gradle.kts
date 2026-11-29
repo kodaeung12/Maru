@@ -15,7 +15,7 @@ if (localFile.exists()) {
 }
 
 val seoulApiKey = localProperties.getProperty("SEOUL_API_KEY", "")
-
+val googleMapsApiKey = localProperties.getProperty("GOOGLE_MAPS_API_KEY", "")
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
 
@@ -47,6 +47,7 @@ android {
 
     defaultConfig {
         applicationId = "com.project.maru"
+        manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = googleMapsApiKey
         minSdk = 36
         targetSdk = 37
         versionCode = 1
@@ -93,5 +94,6 @@ dependencies {
     implementation("com.github.bumptech.glide:glide:4.16.0")
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.google.android.gms:play-services-maps:18.1.0")
 
 }

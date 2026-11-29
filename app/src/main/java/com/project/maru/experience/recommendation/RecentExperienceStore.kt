@@ -22,7 +22,7 @@ internal object RecentExperienceStore {
         val history = readRecent(context).filterNot { identityOf(it.experience) == key }
         val updated = listOf(ViewedExperience(experience, System.currentTimeMillis())) + history
         val records = JSONArray()
-        updated.take(MAX_RECORDS).forEach { record ->
+        for (record in updated.take(MAX_RECORDS)) {
             val event = record.experience
             records.put(JSONObject().apply {
                 put("title", event.title)
@@ -46,9 +46,11 @@ internal object RecentExperienceStore {
             return emptyList()
         }
 
-        return (0 until records.length()).mapNotNull { index ->
-            val record = records.optJSONObject(index) ?: return@mapNotNull null
-            ViewedExperience(
+        val history = mutableListOf<ViewedExperience>()
+        for (index in 0 until records.length()) {
+            if (history.size == MAX_RECORDS) break
+            val record = records.optJSONObject(index) ?: continue
+            history.add(ViewedExperience(
                 experience = Experience(
                     title = record.optString("title"),
                     location = record.optString("location"),
@@ -59,8 +61,9 @@ internal object RecentExperienceStore {
                     region = record.optString("region")
                 ),
                 viewedAt = record.optLong("viewedAt")
-            )
-        }.take(MAX_RECORDS)
+            ))
+        }
+        return history
     }
 
     private fun preferences(context: Context) =

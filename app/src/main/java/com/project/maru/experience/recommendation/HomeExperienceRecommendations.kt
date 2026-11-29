@@ -1,12 +1,17 @@
 package com.project.maru.experience.recommendation
 
+import com.project.maru.BuildConfig
 import com.project.maru.experience.Experience
 import com.project.maru.experience.data.ExperienceCandidateCache
 import com.project.maru.experience.ExperiencePeriod
 import com.project.maru.experience.data.familyExperiences
 import com.project.maru.experience.FavoriteStore
 import com.project.maru.experience.openExperienceDetail
+import com.project.maru.experience.data.SEOUL_CULTURE_PAGE_SIZE
+import com.project.maru.experience.data.SeoulCultureData
 import com.project.maru.experience.data.SeoulCultureFirstPage
+import com.project.maru.experience.data.SeoulCultureResponse
+import com.project.maru.experience.data.enqueueCulturePage
 
 import android.content.res.ColorStateList
 import android.view.View
@@ -19,16 +24,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.bumptech.glide.Glide
 import com.project.maru.R
 import com.project.maru.databinding.ItemHomeExperienceRecommendationBinding
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import retrofit2.Call
 
 internal fun bindHomeExperienceRecommendations(fragment: Fragment, view: View) {
     val row = view.findViewById<LinearLayout>(R.id.layoutHomeExperienceRecommendations)
@@ -59,52 +66,86 @@ internal fun bindHomeExperienceRecommendations(fragment: Fragment, view: View) {
         state.events.forEach { event ->
             val card = ItemHomeExperienceRecommendationBinding.inflate(fragment.layoutInflater, row, false)
             bindHomeCard(fragment, card, event, favorites)
+            card.root.setOnClickListener { openExperienceDetail(it.context, event) }
             row.addView(card.root)
             cards.add(event to card)
         }
         scroll.scrollTo(0, 0)
     }
 
-    owner.lifecycleScope.launch {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    var recommendationJob: Job? = null
+    var firstPageCall: Call<SeoulCultureResponse>? = null
+
+    fun showRecommendations(candidates: List<Experience>, firstPage: SeoulCultureData? = null) {
+        if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        recommendationJob?.cancel()
+        val history = RecentExperienceStore.readRecent(context)
+        val lastView = history.firstOrNull()?.viewedAt ?: 0L
+        val today = ExperiencePeriod.todayInSeoul()
+        recommendationJob = owner.lifecycleScope.launch {
+            if (firstPage != null) {
+                val firstCandidates = withContext(Dispatchers.Default) { firstPage.familyExperiences() }
+                ExperienceCandidateCache.seed(firstCandidates)
+            }
+            val available = if (firstPage == null) candidates else ExperienceCandidateCache.candidates
+            if (available.isEmpty()) {
+                status.setText(R.string.home_recommend_empty)
+                return@launch
+            }
+            val state = withContext(Dispatchers.Default) {
+                homeExperienceRecommendations(history, available, today)
+            }
+            status.setText(R.string.home_recommend_empty)
+            render(state)
+            HomeExperienceRecommendationStore.write(context, state, lastView)
+        }
+    }
+
+    owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onResume(owner: LifecycleOwner) {
+            val candidates = ExperienceCandidateCache.candidates
+            if (candidates.isNotEmpty()) {
+                showRecommendations(candidates)
+                return
+            }
+
             val history = RecentExperienceStore.readRecent(context)
             val lastView = history.firstOrNull()?.viewedAt ?: 0L
-            val today = ExperiencePeriod.todayInSeoul()
             val saved = HomeExperienceRecommendationStore.read(context)
-            val restored = saved?.restore(history, today)
+            val restored = saved?.restore(history, ExperiencePeriod.todayInSeoul())
+            status.setText(R.string.home_recommend_loading)
+            render(restored ?: HomeExperienceRecommendationState(false, emptyList()))
+            if (restored != null && saved.lastView == lastView && restored.events.size == saved.state.events.size) return
 
-            if (ExperienceCandidateCache.candidates.value.isEmpty()) {
-                status.setText(R.string.home_recommend_loading)
-                render(restored ?: HomeExperienceRecommendationState(false, emptyList()))
-                if (restored == null || saved.lastView != lastView || restored.events.size != saved.state.events.size) {
-                    launch {
-                        seedHomeCandidates()
-                        if (ExperienceCandidateCache.candidates.value.isEmpty()) {
-                            status.setText(R.string.home_recommend_empty)
-                        }
+            val cached = SeoulCultureFirstPage.cached
+            if (cached != null) {
+                showRecommendations(emptyList(), cached)
+            } else if (BuildConfig.SEOUL_API_KEY.isBlank() || ExperienceCandidateCache.completed != null) {
+                status.setText(R.string.home_recommend_empty)
+            } else if (firstPageCall == null) {
+                firstPageCall = enqueueCulturePage(1, SEOUL_CULTURE_PAGE_SIZE) { call, page ->
+                    if (firstPageCall !== call) return@enqueueCulturePage
+                    firstPageCall = null
+                    if (page != null) showRecommendations(emptyList(), page)
+                    else if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        val latest = ExperienceCandidateCache.candidates
+                        if (latest.isNotEmpty()) showRecommendations(latest)
+                        else status.setText(R.string.home_recommend_empty)
                     }
                 }
             }
-
-            ExperienceCandidateCache.candidates.collectLatest { candidates ->
-                if (candidates.isEmpty()) return@collectLatest
-                val state = withContext(Dispatchers.Default) { homeExperienceRecommendations(history, candidates, today) }
-                status.setText(R.string.home_recommend_empty)
-                render(state)
-                HomeExperienceRecommendationStore.write(context, state, lastView)
-            }
         }
-    }
+
+        override fun onPause(owner: LifecycleOwner) {
+            recommendationJob?.cancel()
+        }
+
+        override fun onDestroy(owner: LifecycleOwner) {
+            firstPageCall?.cancel()
+            firstPageCall = null
+        }
+    })
 }
-
-
-private suspend fun seedHomeCandidates() {
-    if (ExperienceCandidateCache.candidates.value.isNotEmpty()) return
-    val page = SeoulCultureFirstPage.load() ?: return
-    val firstCandidates = withContext(Dispatchers.Default) { page.familyExperiences() }
-    if (firstCandidates.isNotEmpty()) ExperienceCandidateCache.seed(firstCandidates)
-}
-
 private fun bindHomeCard(
     fragment: Fragment,
     card: ItemHomeExperienceRecommendationBinding,
@@ -129,10 +170,6 @@ private fun bindHomeCard(
         .into(card.imageHomeRecommendedExperience)
     bindFavorite(card.buttonHomeRecommendedFavorite, event, favorites)
     card.buttonHomeRecommendedFavorite.setOnClickListener { favorites.toggle(event) }
-    card.root.setOnClickListener {
-        fragment.viewLifecycleOwner.lifecycleScope.launch { seedHomeCandidates() }
-        openExperienceDetail(context, event)
-    }
 }
 
 private fun bindFavorite(button: ImageButton, event: Experience, favorites: FavoriteStore) {

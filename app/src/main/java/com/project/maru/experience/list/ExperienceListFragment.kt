@@ -11,7 +11,7 @@ import com.project.maru.experience.data.SeoulCultureData
 import com.project.maru.experience.data.SeoulCultureEvent
 import com.project.maru.experience.data.SeoulCultureFirstPage
 import com.project.maru.experience.data.SeoulCultureResponse
-import com.project.maru.experience.data.SeoulCultureRetrofit
+import com.project.maru.experience.data.enqueueCulturePage
 
 import android.app.AlertDialog
 import android.os.Bundle
@@ -22,23 +22,17 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.project.maru.BuildConfig
 import com.project.maru.R
 import com.project.maru.showHome
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import retrofit2.Call
-import retrofit2.Callback
-import retrofit2.Response
 
 
 class ExperienceListFragment : Fragment(R.layout.fragment_experience_list) {
     private var activeCall: Call<SeoulCultureResponse>? = null
-    private var firstPageJob: Job? = null
 
     private companion object {
         const val API_PAGE_SIZE = SEOUL_CULTURE_PAGE_SIZE
@@ -161,29 +155,24 @@ class ExperienceListFragment : Fragment(R.layout.fragment_experience_list) {
             }
 
             if (start == 1) {
-                firstPageJob = viewLifecycleOwner.lifecycleScope.launch {
-                    showPage(SeoulCultureFirstPage.load())
+                val cached = SeoulCultureFirstPage.cached
+                if (cached != null) {
+                    showPage(cached)
+                    return
                 }
-                return
             }
 
             val end = minOf(start + API_PAGE_SIZE - 1, lastRow)
-            val call = SeoulCultureRetrofit.apiService.getCultureEvents(BuildConfig.SEOUL_API_KEY, start, end)
-            activeCall = call
-            call.enqueue(object : Callback<SeoulCultureResponse> {
-                override fun onResponse(call: Call<SeoulCultureResponse>, response: Response<SeoulCultureResponse>) {
-                    if (activeCall !== call || this@ExperienceListFragment.view !== view) return
-                    showPage(response.body()?.aiViewCulture?.takeIf { response.isSuccessful })
+            activeCall = enqueueCulturePage(start, end) { call, data ->
+                if (activeCall === call && this@ExperienceListFragment.view === view) {
+                    activeCall = null
+                    showPage(data)
                 }
-                override fun onFailure(call: Call<SeoulCultureResponse>, error: Throwable) {
-                    if (activeCall === call && this@ExperienceListFragment.view === view) showFailure()
-                }
-            })
+            }
         }
 
 
         fun loadEvents() {
-            firstPageJob?.cancel()
             activeCall?.cancel()
             activeCall = null
             candidates = emptyList()
@@ -217,8 +206,6 @@ class ExperienceListFragment : Fragment(R.layout.fragment_experience_list) {
     }
 
     override fun onDestroyView() {
-        firstPageJob?.cancel()
-        firstPageJob = null
         activeCall?.cancel()
         activeCall = null
         view?.findViewById<RecyclerView>(R.id.recyclerExperience)?.adapter = null

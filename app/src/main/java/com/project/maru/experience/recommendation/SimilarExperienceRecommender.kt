@@ -20,14 +20,32 @@ internal object SimilarExperienceRecommender {
             .distinctBy { RecentExperienceStore.identityOf(it.experience) }
             .zip(recencyWeights)
 
-        return candidates.asSequence()
-            .filterNot { RecentExperienceStore.identityOf(it) in viewedKeys }
-            .map { candidate ->
-                val score = recent.maxOf { (viewed, weight) ->
-                    similarityScore(viewed.experience, candidate) * weight
-                }
-                candidate to score
+        val scores = mutableListOf<Pair<Experience, Double>>()
+        for (candidate in candidates) {
+            if (RecentExperienceStore.identityOf(candidate) in viewedKeys) continue
+
+            var bestScore = 0.0
+            for ((viewed, weight) in recent) {
+                val weightedScore = similarityScore(viewed.experience, candidate) * weight
+                if (weightedScore > bestScore) bestScore = weightedScore
             }
+            scores.add(candidate to bestScore)
+        }
+        return topRecommendations(scores)
+    }
+
+    fun recommendForEvent(current: Experience, candidates: List<Experience>): List<Experience> {
+        val currentKey = RecentExperienceStore.identityOf(current)
+        val scores = mutableListOf<Pair<Experience, Double>>()
+        for (candidate in candidates) {
+            if (RecentExperienceStore.identityOf(candidate) == currentKey) continue
+            scores.add(candidate to similarityScore(current, candidate))
+        }
+        return topRecommendations(scores)
+    }
+
+    private fun topRecommendations(scores: List<Pair<Experience, Double>>): List<Experience> =
+        scores
             .filter { (_, score) -> score > 0.0 }
             .sortedWith(compareByDescending<Pair<Experience, Double>> { it.second }
                 .thenBy { it.first.title }
@@ -37,23 +55,6 @@ internal object SimilarExperienceRecommender {
             .distinctBy(RecentExperienceStore::identityOf)
             .take(5)
             .toList()
-    }
-
-    fun recommendForEvent(current: Experience, candidates: List<Experience>): List<Experience> {
-        val currentKey = RecentExperienceStore.identityOf(current)
-        return candidates.asSequence()
-            .filterNot { RecentExperienceStore.identityOf(it) == currentKey }
-            .map { it to similarityScore(current, it) }
-            .filter { it.second > 0.0 }
-            .sortedWith(compareByDescending<Pair<Experience, Double>> { it.second }
-                .thenBy { it.first.title }
-                .thenBy { it.first.location }
-                .thenBy { it.first.date })
-            .map { it.first }
-            .distinctBy(RecentExperienceStore::identityOf)
-            .take(5)
-            .toList()
-    }
 
     fun similarityScore(viewed: Experience, candidate: Experience): Double {
         val category = viewed.category.trim()

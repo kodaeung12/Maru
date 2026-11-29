@@ -24,18 +24,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.bumptech.glide.Glide
 import androidx.core.view.isVisible
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.project.maru.experience.recommendation.DetailRecommendationAdapter
 import com.project.maru.experience.data.ExperienceCandidateCache
+import com.project.maru.experience.data.SEOUL_CULTURE_PAGE_SIZE
+import com.project.maru.experience.data.SeoulCultureData
+import com.project.maru.experience.data.SeoulCultureFirstPage
+import com.project.maru.experience.data.enqueueCulturePage
+import com.project.maru.experience.data.familyExperiences
 import com.project.maru.experience.recommendation.SimilarExperienceRecommender
 import com.project.maru.experience.location.bindExperienceLocationPreview
 import com.project.maru.experience.bindExperienceDetailNavSelection
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -182,15 +186,41 @@ class DetailActivity : AppCompatActivity() {
         recycler.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
         recycler.adapter = adapter
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ExperienceCandidateCache.candidates.collectLatest { candidates ->
-                    val recommendations = withContext(Dispatchers.Default) {
-                        SimilarExperienceRecommender.recommendForEvent(event, candidates)
-                    }
+        fun showRecommendations(candidates: List<Experience>, firstPage: SeoulCultureData? = null) {
+            lifecycleScope.launch {
+                if (firstPage != null) {
+                    val firstCandidates = withContext(Dispatchers.Default) { firstPage.familyExperiences() }
+                    ExperienceCandidateCache.seed(firstCandidates)
+                }
+                val available = if (firstPage == null) candidates else ExperienceCandidateCache.candidates
+                val recommendations = withContext(Dispatchers.Default) {
+                    SimilarExperienceRecommender.recommendForEvent(event, available)
+                }
+                if (!isFinishing && !isDestroyed) {
                     adapter.submitList(recommendations)
                     section.isVisible = recommendations.isNotEmpty()
                 }
+            }
+        }
+
+        val candidates = ExperienceCandidateCache.candidates
+        val cached = SeoulCultureFirstPage.cached
+        when {
+            candidates.isNotEmpty() -> showRecommendations(candidates)
+            cached != null -> showRecommendations(emptyList(), cached)
+            ExperienceCandidateCache.completed == null && BuildConfig.SEOUL_API_KEY.isNotBlank() -> {
+                val request = enqueueCulturePage(1, SEOUL_CULTURE_PAGE_SIZE) { _, page ->
+                    if (!isFinishing && !isDestroyed) {
+                        val available = ExperienceCandidateCache.candidates
+                        if (available.isNotEmpty()) showRecommendations(available)
+                        else if (page != null) showRecommendations(emptyList(), page)
+                    }
+                }
+                lifecycle.addObserver(object : DefaultLifecycleObserver {
+                    override fun onDestroy(owner: LifecycleOwner) {
+                        request.cancel()
+                    }
+                })
             }
         }
     }

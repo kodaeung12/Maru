@@ -76,7 +76,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         view.findViewById<View>(R.id.tvMoreAge).setOnClickListener {
             nav.navigate(R.id.action_home_to_ageEdu, bundleOf("category" to defaultAgeCategory))
         }
-        listOf(R.id.age6 to "6", R.id.age7 to "7", R.id.age8 to "8", R.id.ageGuide to "parent").forEach { (id, category) ->
+        listOf(
+            R.id.age02 to "0-2",
+            R.id.age35 to "3-5",
+            R.id.age6 to "6",
+            R.id.age7 to "7",
+            R.id.age8 to "8",
+            R.id.ageGuide to "parent"
+        ).forEach { (id, category) ->
             view.findViewById<View>(id).setOnClickListener {
                 nav.navigate(R.id.action_home_to_ageEdu, bundleOf("category" to category))
             }

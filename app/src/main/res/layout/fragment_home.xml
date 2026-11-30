@@ -479,6 +479,28 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
+                <FrameLayout android:id="@+id/age02" style="@style/AgeCard" android:backgroundTint="@color/age02_bg">
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+                        <TextView style="@style/AgeBadge" android:backgroundTint="@color/age02" android:text="@string/age02_badge" />
+                        <TextView style="@style/AgeText" android:text="@string/age02_text" />
+                    </LinearLayout>
+                    <ImageView style="@style/AgeImage" android:src="@drawable/img_card_bubbles" />
+                </FrameLayout>
+
+                <FrameLayout android:id="@+id/age35" style="@style/AgeCard" android:backgroundTint="@color/age35_bg">
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+                        <TextView style="@style/AgeBadge" android:backgroundTint="@color/age35" android:text="@string/age35_badge" />
+                        <TextView style="@style/AgeText" android:text="@string/age35_text" />
+                    </LinearLayout>
+                    <ImageView style="@style/AgeImage" android:src="@drawable/img_girl_reading" />
+                </FrameLayout>
+
                 <FrameLayout android:id="@+id/age6" style="@style/AgeCard" android:backgroundTint="@color/age6_bg">
                     <LinearLayout
                         android:layout_width="wrap_content"

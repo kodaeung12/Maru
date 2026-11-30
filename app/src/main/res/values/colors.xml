@@ -23,6 +23,10 @@
     <color name="tag_pink_bg">#FFFFECEF</color>
     <color name="age6">#FFF0506E</color>
     <color name="age6_bg">#FFFFECEF</color>
+    <color name="age02">#FFF0506E</color>
+    <color name="age02_bg">#FFFFF0F2</color>
+    <color name="age35">#FF55A888</color>
+    <color name="age35_bg">#FFEDF8F2</color>
     <color name="age7">#FF4A9BE8</color>
     <color name="age7_bg">#FFEAF3FD</color>
     <color name="age8">#FF9479E0</color>
